@@ -1,0 +1,136 @@
+@startuml class-diagram
+title Event Stream Analyzer - class diagram
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam linetype ortho
+skinparam nodesep 25
+skinparam ranksep 35
+left to right direction
+skinparam note {
+  BackgroundColor #FFF8C6
+}
+
+package "cli / config" {
+  class EventStreamAnalyzer {
+    +main(args)
+    +run(args, err): int
+  }
+  class CliArguments <<record>> {
+    +inputFile: Path
+    +outputDirectory: Path
+    +{static} parse(args)
+  }
+  class ApplicationConfiguration <<record>> {
+    +{static} create()
+  }
+}
+
+package input {
+  interface LineParser {
+    +parse(line): Optional<ParsedFields>
+  }
+  class KeyValueLineParser
+  class ParsedFields {
+    +contains(key): boolean
+    +get(key): String
+  }
+  LineParser <|.. KeyValueLineParser
+  LineParser ..> ParsedFields
+}
+
+package classification {
+  interface RecordClassifier {
+    +classify(fields): Optional<EventRecord>
+  }
+  class ClassifierChain {
+    +classify(fields): Optional<EventRecord>
+  }
+  class SensorReadingClassifier
+  class DeviceEventClassifier
+  class AccessRecordClassifier
+  ClassifierChain o-- "1..*" RecordClassifier
+  RecordClassifier <|.. SensorReadingClassifier
+  RecordClassifier <|.. DeviceEventClassifier
+  RecordClassifier <|.. AccessRecordClassifier
+}
+
+package domain {
+  interface EventRecord
+  class SensorReading <<record>>
+  class DeviceEvent <<record>>
+  class AccessRecord <<record>>
+  enum Severity
+  enum AccessResult
+  EventRecord <|.. SensorReading
+  EventRecord <|.. DeviceEvent
+  EventRecord <|.. AccessRecord
+  DeviceEvent --> Severity
+  AccessRecord --> AccessResult
+}
+
+package processing {
+  class AnalysisPipeline {
+    +process(file)
+  }
+  class RecordHandlerRegistry {
+    +handle(record)
+  }
+  interface RecordHandler<T> {
+    +recordType(): Class<T>
+    +accept(record: T)
+  }
+  interface Aggregator<T> {
+    +fileName(): String
+    +result(): Map
+  }
+  class SensorAggregator
+  class DeviceAggregator
+  class AccessAggregator
+  RecordHandler <|-- Aggregator
+  Aggregator <|.. SensorAggregator
+  Aggregator <|.. DeviceAggregator
+  Aggregator <|.. AccessAggregator
+  RecordHandlerRegistry o-- "*" RecordHandler
+}
+
+package output {
+  interface OutputWriter {
+    +write(dir, aggregators)
+  }
+  class JsonOutputWriter
+  class SimpleJson
+  OutputWriter <|.. JsonOutputWriter
+  JsonOutputWriter ..> SimpleJson
+}
+
+EventStreamAnalyzer ..> CliArguments
+EventStreamAnalyzer ..> ApplicationConfiguration
+ApplicationConfiguration o-- AnalysisPipeline
+ApplicationConfiguration o-- "*" OutputWriter
+AnalysisPipeline --> LineParser
+AnalysisPipeline --> ClassifierChain
+AnalysisPipeline --> RecordHandlerRegistry
+RecordClassifier ..> EventRecord : creates
+RecordHandlerRegistry ..> EventRecord
+OutputWriter ..> Aggregator : reads
+
+note top of ClassifierChain
+  **Chain of Responsibility**
+  Classifiers are tried in order.
+  The first one that accepts the
+  fields returns the record.
+end note
+
+note top of LineParser
+  **Strategy** (input format)
+end note
+
+note top of OutputWriter
+  **Strategy** (output format)
+end note
+
+note bottom of RecordHandlerRegistry
+  Registry: record class -> handler.
+  Replaces an instanceof / if-else chain.
+end note
+@enduml
